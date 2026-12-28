@@ -1,0 +1,333 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Police Chase 3D</title>
+
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  overflow: hidden;
+  background: #111;
+  font-family: Arial, sans-serif;
+  touch-action: none;
+}
+#game { width: 100vw; height: 100vh; display: block; }
+#hud {
+  position: fixed; top: 12px; left: 12px;
+  color: white; background: #101820cc;
+  padding: 12px 16px; border-radius: 10px;
+  font-size: 14px; line-height: 1.6;
+}
+#message {
+  position: fixed; top: 12px; right: 12px;
+  color: white; background: #101820cc;
+  padding: 10px; border-radius: 10px;
+}
+#controls {
+  position: fixed; bottom: 22px; left: 0; right: 0;
+  display: flex; justify-content: space-between;
+  padding: 0 20px; pointer-events: none;
+}
+.group { display: flex; gap: 12px; align-items: end; }
+.control {
+  pointer-events: auto; width: 68px; height: 68px;
+  border: 2px solid #ffffffaa; border-radius: 18px;
+  background: #162b42cc; color: white;
+  font-size: 24px; font-weight: bold;
+  touch-action: none;
+}
+.control:active { background: #237acb; }
+#gas { background: #087d48dd; height: 82px; }
+#brake { background: #a52d2ddd; }
+#hint {
+  position: fixed; bottom: 112px; left: 50%;
+  transform: translateX(-50%);
+  color: white; background: #111a;
+  padding: 7px 12px; border-radius: 8px;
+  font-size: 12px; white-space: nowrap;
+}
+</style>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.185.0/build/three.module.js"
+  }
+}
+</script>
+</head>
+
+<body>
+<div id="hud">
+  🚔 POLICE CHASE 3D<br>
+  Speed: <span id="speed">0</span> km/h<br>
+  Mission: Follow the red car
+</div>
+<div id="message">CITY PATROL</div>
+<div id="hint">WASD / Arrow keys or touch controls</div>
+
+<div id="controls">
+  <div class="group">
+    <button class="control" id="left">◀</button>
+    <button class="control" id="right">▶</button>
+  </div>
+  <div class="group">
+    <button class="control" id="brake">■</button>
+    <button class="control" id="gas">▲</button>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from "three";
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x91b6d2);
+scene.fog = new THREE.Fog(0x91b6d2, 100, 260);
+
+const camera = new THREE.PerspectiveCamera(
+  65, innerWidth / innerHeight, 0.1, 500
+);
+
+const renderer = new THREE.WebGLRenderer({
+  antialias: false
+});
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.shadowMap.enabled = false;
+document.body.prepend(renderer.domElement);
+renderer.domElement.id = "game";
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x53604b, 2));
+
+const sun = new THREE.DirectionalLight(0xffffff, 2);
+sun.position.set(-30, 70, -20);
+scene.add(sun);
+
+function box(parent, x, y, z, sx, sy, sz, color) {
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(sx, sy, sz),
+    new THREE.MeshStandardMaterial({ color, roughness: 0.85 })
+  );
+  mesh.position.set(x, y, z);
+  parent.add(mesh);
+  return mesh;
+}
+
+// Ground
+box(scene, 0, -0.6, 0, 240, 1, 240, 0x526d45);
+
+// Roads
+for (let x = -80; x <= 80; x += 40) {
+  box(scene, x, -0.05, 0, 12, 0.12, 220, 0x30343a);
+}
+for (let z = -100; z <= 100; z += 40) {
+  box(scene, 0, -0.04, z, 220, 0.12, 12, 0x30343a);
+}
+
+// Road markings
+for (let x = -80; x <= 80; x += 40) {
+  for (let z = -105; z <= 105; z += 12) {
+    box(scene, x, 0.03, z, 0.18, 0.04, 4, 0xe5e5d0);
+  }
+}
+
+// Simple city buildings
+for (let x = -100; x <= 100; x += 20) {
+  for (let z = -100; z <= 100; z += 20) {
+    const onRoad = Math.abs(x % 40) < 7 ||
+                   Math.abs(z % 40) < 7;
+    if (onRoad) continue;
+
+    const h = 5 + Math.random() * 17;
+    const w = 8 + Math.random() * 5;
+    const d = 8 + Math.random() * 5;
+    const colors = [0x929da8, 0xb5a58f, 0x687d8c, 0xc1b8a5];
+    const color = colors[Math.floor(Math.random()*colors.length)];
+
+    box(scene, x, h/2, z, w, h, d, color);
+  }
+}
+
+// Create a simple car
+function makeCar(bodyColor, police = false) {
+  const car = new THREE.Group();
+
+  box(car, 0, 1, 0, 2.3, 0.8, 4.2, bodyColor);
+  box(car, 0, 1.7, -0.25, 1.75, 0.8, 2.1, 0x9bb9ca);
+
+  const wheelMat = new THREE.MeshStandardMaterial({color:0x151515});
+  const wheels = [];
+
+  for (const x of [-1.2, 1.2]) {
+    for (const z of [-1.35, 1.35]) {
+      const wheel = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.43,0.43,0.25,12),
+        wheelMat
+      );
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(x,0.48,z);
+      car.add(wheel);
+      wheels.push(wheel);
+    }
+  }
+
+  // Headlights
+  for (const x of [-0.75, 0.75]) {
+    const lamp = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4,0.2,0.08),
+      new THREE.MeshBasicMaterial({color:0xffffcc})
+    );
+    lamp.position.set(x,1.15,2.12);
+    car.add(lamp);
+  }
+
+  let redLight, blueLight;
+  if (police) {
+    box(car,0,2.15,-0.1,1.4,0.12,0.35,0x222222);
+
+    redLight = new THREE.PointLight(0xff1111, 5, 8);
+    blueLight = new THREE.PointLight(0x1166ff, 5, 8);
+    redLight.position.set(-0.45,2.3,-0.1);
+    blueLight.position.set(0.45,2.3,-0.1);
+    car.add(redLight,blueLight);
+  }
+
+  car.userData.wheels = wheels;
+  car.userData.red = redLight;
+  car.userData.blue = blueLight;
+  scene.add(car);
+  return car;
+}
+
+const policeCar = makeCar(0xf1f1f1,true);
+policeCar.position.set(0,0, -65);
+
+const targetCar = makeCar(0xb52222,false);
+targetCar.position.set(2,0,-30);
+
+// Traffic
+const traffic = [];
+for (let i=0;i<3;i++) {
+  const t = makeCar(0xdddd55,false);
+  t.position.set(-40,0,-70+i*35);
+  traffic.push(t);
+}
+
+let speed = 0;
+let heading = 0;
+const keys = {};
+const touch = {left:false,right:false,gas:false,brake:false};
+
+addEventListener("keydown",e => keys[e.key.toLowerCase()] = true);
+addEventListener("keyup",e => keys[e.key.toLowerCase()] = false);
+
+function bindButton(id, name) {
+  const el = document.getElementById(id);
+  el.addEventListener("pointerdown",e => {
+    e.preventDefault();
+    touch[name] = true;
+    el.setPointerCapture(e.pointerId);
+  });
+  const release = () => touch[name] = false;
+  el.addEventListener("pointerup",release);
+  el.addEventListener("pointercancel",release);
+  el.addEventListener("lostpointercapture",release);
+}
+
+bindButton("left","left");
+bindButton("right","right");
+bindButton("gas","gas");
+bindButton("brake","brake");
+
+const clock = new THREE.Clock();
+let flash = 0;
+
+function update(dt) {
+  const gas = keys["w"] || keys["arrowup"] || touch.gas;
+  const brake = keys["s"] || keys["arrowdown"] || touch.brake;
+  const left = keys["a"] || keys["arrowleft"] || touch.left;
+  const right = keys["d"] || keys["arrowright"] || touch.right;
+
+  if (gas) speed += 24 * dt;
+  else speed -= 5 * dt;
+
+  if (brake) speed -= 38 * dt;
+  speed = THREE.MathUtils.clamp(speed,-8,42);
+
+  const steer = (left ? 1 : 0) - (right ? 1 : 0);
+  heading += steer * dt * Math.min(Math.abs(speed)/12,1) * 1.7;
+
+  policeCar.rotation.y = heading;
+  policeCar.position.x += Math.sin(heading) * speed * dt;
+  policeCar.position.z += Math.cos(heading) * speed * dt;
+
+  // Keep the player within the city
+  policeCar.position.x = THREE.MathUtils.clamp(
+    policeCar.position.x,-105,105
+  );
+  policeCar.position.z = THREE.MathUtils.clamp(
+    policeCar.position.z,-105,105
+  );
+
+  // Animate wheels
+  for (const wheel of policeCar.userData.wheels) {
+    wheel.rotation.x += speed * dt;
+  }
+
+  // Red and blue police lights
+  flash += dt;
+  const redOn = Math.floor(flash*6)%2===0;
+  policeCar.userData.red.intensity = redOn ? 7 : 0.1;
+  policeCar.userData.blue.intensity = redOn ? 0.1 : 7;
+
+  // Target car moves along the road
+  targetCar.position.z += 5 * dt;
+  if (targetCar.position.z > 105) targetCar.position.z = -105;
+
+  // Traffic movement
+  traffic.forEach((t,i) => {
+    t.position.z += (7+i*2)*dt;
+    if (t.position.z > 110) t.position.z = -110;
+  });
+
+  document.getElementById("speed").textContent =
+    Math.round(Math.abs(speed)*3.6);
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(),0.04);
+  update(dt);
+
+  const behind = new THREE.Vector3(
+    -Math.sin(heading)*10,
+    6,
+    -Math.cos(heading)*10
+  );
+
+  const desired = policeCar.position.clone().add(behind);
+  camera.position.lerp(desired,0.09);
+  camera.lookAt(
+    policeCar.position.x,
+    policeCar.position.y+1,
+    policeCar.position.z+3
+  );
+
+  renderer.render(scene,camera);
+}
+
+camera.position.set(0,7,-75);
+animate();
+
+addEventListener("resize",()=>{
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
